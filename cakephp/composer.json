@@ -1,0 +1,17 @@
+{
+    "name": "benchmark/cakephp-chirper",
+    "require": {
+        "php": "~8.5.0",
+        "cakephp/cakephp": "6.x-dev#c53802114ea2d59b98f5f532f460d4f2964b889e",
+        "cakephp/chronos": "4.x-dev"
+    },
+    "autoload": {
+        "psr-4": {"App\\": "src/", "Benchmark\\": "../shared/"}
+    },
+    "prefer-stable": true,
+    "config": {
+        "platform": {"php": "8.5.0"},
+        "platform-check": true,
+        "sort-packages": true
+    }
+}

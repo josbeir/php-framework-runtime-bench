@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="CakePHP, Laravel, and Symfony HTTP performance on FrankenPHP, Swoole, and PHP-FPM, with Laravel Rust as a native reference.">
+    <title>CakePHP, Laravel, and Symfony Benchmark · FrankenPHP, Swoole, and PHP-FPM</title>
+    <style>:root {
+    color-scheme: light;
+    --ink: #162033;
+    --muted: #53617a;
+    --line: #dce3ee;
+    --paper: #f3f6fb;
+    --navy: #101933;
+    --mint: #78ebcc;
+    --track: #edf0f7;
+    --frankenphp: #087c6a;
+    --swoole: #5749bd;
+    --fpm: #ae4c1d;
+    --rust: #42638a;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; color: var(--ink); background: var(--paper); line-height: 1.5; }
+a { color: inherit; text-underline-offset: .22em; }
+a:focus-visible, summary:focus-visible, .table-scroll:focus-visible, .sort-button:focus-visible {
+    outline: 3px solid #228778;
+    outline-offset: 4px;
+}
+.frame { width: min(100% - 72px, 1170px); margin-inline: auto; }
+.skip { position: absolute; top: .75rem; left: .75rem; padding: .5rem 1rem; color: var(--ink); background: white; z-index: 1; }
+.skip:not(:focus) { clip-path: inset(50%); }
+.masthead {
+    color: #fff;
+    background:
+        radial-gradient(ellipse at 87% 90%, #204776a0, transparent 56%),
+        radial-gradient(ellipse at 68% 0%, #222852, transparent 65%),
+        var(--navy);
+}
+.navigation { min-height: 72px; display: flex; justify-content: space-between; align-items: center; gap: 1rem; border-bottom: 1px solid #ffffff27; }
+.brand { display: flex; gap: .75rem; align-items: center; font-weight: 720; letter-spacing: -.025em; text-decoration: none; white-space: nowrap; }
+.brand-mark { display: flex; justify-content: center; align-items: flex-end; gap: 3px; width: 31px; height: 31px; padding: 8px; border: 1px solid #a6f1dc66; border-radius: 9px; background: #1d484f; }
+.brand-mark i { width: 3px; height: 5px; background: var(--mint); border-radius: 2px; }
+.brand-mark i:nth-child(2) { height: 9px; }
+.brand-mark i:nth-child(3) { height: 13px; }
+.nav-links { display: flex; flex-wrap: wrap; gap: .55rem clamp(.85rem, 3vw, 2rem); color: #c6d5f3; font-size: .88rem; font-weight: 630; }
+.nav-links a { text-decoration: none; }
+.nav-links a:hover { color: white; text-decoration: underline; }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, .39fr); gap: clamp(2rem, 7vw, 6.5rem); align-items: end; padding-block: 3rem 3.45rem; }
+.run-label { display: flex; gap: .65rem; align-items: center; color: #c8d6ed; font-size: .83rem; font-weight: 650; margin: 0 0 1.15rem; }
+.run-label span:first-child { color: var(--mint); background: #17474d; border: 1px solid #79e7c646; border-radius: 999px; padding: .2rem .65rem; }
+h1, h2, h3, h4, h5, p, dl { margin: 0; }
+h1 { font-size: clamp(2.4rem, 5.5vw, 4.25rem); font-weight: 760; letter-spacing: -.06em; line-height: 1.02; text-wrap: balance; }
+.hero-description { max-width: 470px; margin-top: 1.35rem; font-size: clamp(1rem, 2.2vw, 1.22rem); color: #c8d6ed; }
+.hero-stats { padding: .4rem 1.35rem; border: 1px solid #ffffff31; border-radius: 18px; background: #dee9ff0d; }
+.hero-stats div { display: flex; justify-content: space-between; align-items: baseline; gap: .8rem; padding: .8rem 0; }
+.hero-stats div + div { border-top: 1px solid #ffffff24; }
+.hero-stats dt { color: #c8d6ed; font-size: .88rem; }
+.hero-stats dd { color: var(--mint); margin: 0; font-weight: 720; font-variant-numeric: tabular-nums; text-align: right; }
+.page-section { margin-block: 3rem; scroll-margin-top: 1.5rem; }
+.section-title { margin-bottom: 1.6rem; }
+.section-title h2 { font-size: clamp(1.7rem, 4vw, 2.5rem); font-weight: 760; letter-spacing: -.055em; line-height: 1.13; }
+.section-title p { margin-top: .5rem; color: var(--muted); max-width: 68ch; }
+.profile { margin-block: 1.5rem 2.7rem; }
+.profile-heading { display: flex; justify-content: space-between; align-items: start; gap: 1rem; margin-bottom: .85rem; }
+.profile-heading h3 { font-size: 1.28rem; letter-spacing: -.033em; }
+.profile-heading p { color: var(--muted); font-size: .94rem; margin-top: .2rem; }
+.profile-meta { white-space: nowrap; font-size: .86rem; font-variant-numeric: tabular-nums; font-weight: 690; background: #e6ecfa; color: #324779; border-radius: 6px; padding: .3rem .6rem; }
+.surface { min-width: 0; border: 1px solid var(--line); background: white; border-radius: 15px; box-shadow: 0 2px 6px #18254c06; }
+.outcomes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; margin-bottom: .9rem; }
+.outcomes div { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; background: #eaf0f8; padding: .6rem .8rem; border-radius: 8px; }
+.outcomes dt { color: #475979; font-size: .83rem; font-weight: 630; }
+.outcomes dd { margin: 0; font-weight: 740; text-align: end; font-variant-numeric: tabular-nums; }
+.charts, .method-grid, .hardware-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.chart { --label-width: 8.15rem; --value-width: 3.7rem; padding: 1.2rem; }
+.chart-title { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
+.chart-title h4, .method h3 { letter-spacing: -.035em; font-size: 1.17rem; line-height: 1.25; }
+.chart-title > span { color: #345780; background: #edf2fb; border-radius: 5px; font-size: .78rem; padding: .15rem .4rem; font-weight: 750; }
+.chart-direction { color: var(--muted); font-size: .82rem; margin-top: .18rem; }
+.chart-axis { margin: .8rem calc(var(--value-width) + .55rem) .1rem calc(var(--label-width) + .55rem); display: flex; justify-content: space-between; gap: .1rem; color: #66748c; font-size: .66rem; font-variant-numeric: tabular-nums; }
+.chart-series + .chart-series { margin-top: .65rem; border-top: 1px solid #e8ecf3; padding-top: .6rem; }
+.chart-series h5 { font-size: .83rem; color: #273551; margin-bottom: .18rem; }
+.bars { list-style: none; padding: 0; margin: 0; }
+.bar-row { display: grid; grid-template-columns: var(--label-width) minmax(0, 1fr) var(--value-width); gap: .55rem; align-items: center; min-height: 23px; }
+.bar-label { color: var(--muted); font-size: .77rem; line-height: 1.17; }
+.bar-value { font-size: .79rem; text-align: right; font-weight: 720; font-variant-numeric: tabular-nums; }
+.bar-track { display: block; position: relative; height: 8px; border-radius: 8px; background: repeating-linear-gradient(to right, #dce3f0 0 1px, transparent 1px 25%), var(--track); }
+.bar-fill { display: block; height: 100%; width: var(--width); border-radius: 8px; background: var(--tone); }
+.tone-frankenphp { --tone: var(--frankenphp); }
+.tone-swoole { --tone: var(--swoole); }
+.tone-fpm { --tone: var(--fpm); }
+.tone-rust { --tone: var(--rust); }
+.score-table { margin-top: 1rem; }
+.score-table summary { cursor: pointer; font-weight: 720; padding: .85rem 1.1rem; }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table th, table td { padding: .65rem .6rem; text-align: right; border-top: 1px solid #e8ecf3; }
+table th:first-child { text-align: left; padding-left: 1.1rem; }
+table th:last-child, table td:last-child { padding-right: 1.1rem; }
+thead { color: #4a5975; background: #f5f7fb; }
+.sort-button { border: 0; background: transparent; padding: 0; min-height: 24px; color: inherit; font: inherit; cursor: pointer; white-space: nowrap; }
+.sort-button:hover { color: #172f69; text-decoration: underline; }
+.sort-button span { display: inline-block; width: .9em; margin-left: .35em; color: #586981; text-align: center; }
+.sort-button span::before { content: "↕"; }
+[aria-sort="ascending"] .sort-button span::before { content: "↑"; }
+[aria-sort="descending"] .sort-button span::before { content: "↓"; }
+[aria-sort] .sort-button { color: #172f69; }
+tbody th { font-weight: 650; }
+tbody tr:hover { background: #f4f8ff; }
+.swatch { display: inline-block; vertical-align: .04em; width: .56rem; height: .56rem; border-radius: 50%; margin-right: .42rem; background: var(--tone); }
+.method { padding: 1.25rem; }
+.method p { color: var(--muted); margin-top: .55rem; font-size: .93rem; }
+.traffic-bar { display: grid; grid-template-columns: 50fr 20fr 10fr 20fr; gap: 3px; height: 12px; border-radius: 5px; overflow: hidden; margin-block: 1rem .75rem; }
+.traffic-bar i:first-child, .mix-first { background: #0e776c; }
+.traffic-bar i:nth-child(2), .mix-next { background: #4567a8; }
+.traffic-bar i:nth-child(3), .mix-prev { background: #6951ae; }
+.traffic-bar i:last-child, .mix-detail { background: #ae5a34; }
+.traffic-mix { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.15rem; }
+.traffic-mix div, .facts div { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; padding: .3rem 0; font-size: .87rem; }
+.traffic-mix dt, .facts dt { color: var(--muted); }
+.traffic-mix dd, .facts dd { margin: 0; font-weight: 680; text-align: right; }
+.facts { margin-top: .6rem; }
+.version-facts { margin-bottom: 1.15rem; }
+.facts div + div { border-top: 1px solid #e8ecf3; }
+pre { overflow-x: auto; margin: .95rem 0 0; border-radius: 8px; padding: .8rem; background: #14213b; color: #c7f7e8; font-size: .82rem; line-height: 1.6; }
+.footer { padding: 1.25rem 0 1.8rem; display: flex; justify-content: space-between; gap: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; }
+
+@media (max-width: 760px) {
+    .frame { width: calc(100% - 40px); }
+    .hero { grid-template-columns: 1fr; gap: 1.55rem; padding-block: 2.6rem 3rem; }
+    .hero-stats { max-width: 450px; }
+    .page-section { margin-block: 2.6rem; }
+    .charts, .method-grid, .hardware-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 440px) {
+    .frame { width: calc(100% - 32px); }
+    .navigation { display: block; padding-block: .75rem; min-height: 0; }
+    .nav-links { margin-top: .65rem; }
+    .profile-heading { flex-wrap: wrap; gap: .45rem; }
+    .chart { --label-width: 6.35rem; --value-width: 3.05rem; padding: .9rem; }
+    .outcomes { gap: .35rem; }
+    .outcomes div { display: block; padding: .5rem; }
+    .outcomes dt { font-size: .72rem; }
+    .outcomes dd { text-align: left; }
+    .traffic-mix { grid-template-columns: 1fr; }
+    .footer { flex-wrap: wrap; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+}
+</style>
+</head>
+<body>
+    <a class="skip" href="#results">Skip to results</a>
+    <header class="masthead">
+        <nav class="frame navigation" aria-label="Page">
+            <a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Chirper Benchmark</a>
+            <div class="nav-links">
+                <a href="#results">Results</a>
+                <a href="#methodology">Methodology</a>
+                <a href="#hardware">Hardware</a>
+            </div>
+        </nav>
+        <div class="frame hero" id="top">
+            <div class="hero-copy">
+                <p class="run-label"><span>Preview</span><span>02 Dec 2026 UTC</span></p>
+                <h1>CakePHP, Laravel, and Symfony Benchmark</h1>
+                <p class="hero-description">The same Chirper API on FrankenPHP, Swoole, and PHP-FPM, with Laravel Rust as a native reference.</p>
+            </div>
+            <dl class="hero-stats"><div><dt>Configurations</dt><dd>10</dd></div><div><dt>Offered load</dt><dd>100 req/s</dd></div><div><dt>Database</dt><dd>MariaDB 11.8</dd></div></dl>
+        </div>
+    </header>
+
+    <main class="frame">
+        <section id="results" class="page-section" aria-labelledby="results-heading">
+            <div class="section-title">
+                <h2 id="results-heading">Measured results</h2>
+                <p>Latency percentiles use successful responses. Memory is the highest sampled app-container usage, including its web server.</p>
+            </div>
+            <section id="preview" class="profile" aria-labelledby="preview-heading">
+        <div class="profile-heading">
+            <div><h3 id="preview-heading">Preview</h3><p>This fixed-load preview measures latency and memory at 100 req/s. Capacity comparisons use the full ramp. One measured run per configuration.</p></div>
+            <span class="profile-meta">100 req/s · 30 seconds</span>
+        </div>
+        <dl class="outcomes">
+            <div><dt>HTTP failures</dt><dd>0</dd></div>
+            <div><dt>Response check failures</dt><dd>0</dd></div>
+            <div><dt>Dropped iterations</dt><dd>0</dd></div>
+        </dl>
+        <div class="charts"><section class="chart surface">
+        <div class="chart-title"><h4>p95 response latency</h4><span>ms</span></div>
+        <p class="chart-direction">Lower is better</p>
+        <div class="chart-axis" aria-hidden="true"><span>0</span><span>5</span><span>10</span><span>15</span><span>20</span></div>
+        <div class="chart-series"><h5>CakePHP</h5><ul class="bars"><li class="bar-row tone-frankenphp">
+            <span class="bar-label">FrankenPHP</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:18.10%"></span></span>
+            <span class="bar-value">3.62</span>
+        </li><li class="bar-row tone-swoole">
+            <span class="bar-label">Swoole</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:21.64%"></span></span>
+            <span class="bar-value">4.33</span>
+        </li><li class="bar-row tone-fpm">
+            <span class="bar-label">PHP-FPM</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:33.92%"></span></span>
+            <span class="bar-value">6.79</span>
+        </li></ul></div><div class="chart-series"><h5>Laravel</h5><ul class="bars"><li class="bar-row tone-frankenphp">
+            <span class="bar-label">FrankenPHP</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:40.99%"></span></span>
+            <span class="bar-value">8.20</span>
+        </li><li class="bar-row tone-swoole">
+            <span class="bar-label">Swoole</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:43.11%"></span></span>
+            <span class="bar-value">8.62</span>
+        </li><li class="bar-row tone-fpm">
+            <span class="bar-label">PHP-FPM</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:58.64%"></span></span>
+            <span class="bar-value">11.73</span>
+        </li></ul></div><div class="chart-series"><h5>Symfony</h5><ul class="bars"><li class="bar-row tone-frankenphp">
+            <span class="bar-label">FrankenPHP</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:21.16%"></span></span>
+            <span class="bar-value">4.23</span>
+        </li><li class="bar-row tone-swoole">
+            <span class="bar-label">Swoole</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:17.80%"></span></span>
+            <span class="bar-value">3.56</span>
+        </li><li class="bar-row tone-fpm">
+            <span class="bar-label">PHP-FPM</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:29.94%"></span></span>
+            <span class="bar-value">5.99</span>
+        </li></ul></div><div class="chart-series"><h5>Laravel Rust</h5><ul class="bars"><li class="bar-row tone-rust">
+            <span class="bar-label">Rust</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:16.14%"></span></span>
+            <span class="bar-value">3.23</span>
+        </li></ul></div>
+    </section><section class="chart surface">
+        <div class="chart-title"><h4>Peak app memory</h4><span>MiB</span></div>
+        <p class="chart-direction">Lower is better</p>
+        <div class="chart-axis" aria-hidden="true"><span>0</span><span>50</span><span>100</span><span>150</span><span>200</span></div>
+        <div class="chart-series"><h5>CakePHP</h5><ul class="bars"><li class="bar-row tone-frankenphp">
+            <span class="bar-label">FrankenPHP</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:69.95%"></span></span>
+            <span class="bar-value">139.9</span>
+        </li><li class="bar-row tone-swoole">
+            <span class="bar-label">Swoole</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:41.17%"></span></span>
+            <span class="bar-value">82.3</span>
+        </li><li class="bar-row tone-fpm">
+            <span class="bar-label">PHP-FPM</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:58.15%"></span></span>
+            <span class="bar-value">116.3</span>
+        </li></ul></div><div class="chart-series"><h5>Laravel</h5><ul class="bars"><li class="bar-row tone-frankenphp">
+            <span class="bar-label">FrankenPHP</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:84.05%"></span></span>
+            <span class="bar-value">168.1</span>
+        </li><li class="bar-row tone-swoole">
+            <span class="bar-label">Swoole</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:85.60%"></span></span>
+            <span class="bar-value">171.2</span>
+        </li><li class="bar-row tone-fpm">
+            <span class="bar-label">PHP-FPM</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:41.92%"></span></span>
+            <span class="bar-value">83.8</span>
+        </li></ul></div><div class="chart-series"><h5>Symfony</h5><ul class="bars"><li class="bar-row tone-frankenphp">
+            <span class="bar-label">FrankenPHP</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:43.31%"></span></span>
+            <span class="bar-value">86.6</span>
+        </li><li class="bar-row tone-swoole">
+            <span class="bar-label">Swoole</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:26.54%"></span></span>
+            <span class="bar-value">53.1</span>
+        </li><li class="bar-row tone-fpm">
+            <span class="bar-label">PHP-FPM</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:61.45%"></span></span>
+            <span class="bar-value">122.9</span>
+        </li></ul></div><div class="chart-series"><h5>Laravel Rust</h5><ul class="bars"><li class="bar-row tone-rust">
+            <span class="bar-label">Rust</span>
+            <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--width:45.19%"></span></span>
+            <span class="bar-value">90.4</span>
+        </li></ul></div>
+    </section></div>
+        <details class="score-table surface" open>
+        <summary>Results by configuration and run</summary>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Preview result table">
+            <table data-sort-table>
+                <thead><tr><th scope="col"><button class="sort-button" type="button">Configuration<span aria-hidden="true"></span></button></th><th scope="col"><button class="sort-button" type="button">Run<span aria-hidden="true"></span></button></th><th scope="col"><button class="sort-button" type="button">OK req/s<span aria-hidden="true"></span></button></th><th scope="col"><button class="sort-button" type="button">p50 ms<span aria-hidden="true"></span></button></th><th scope="col"><button class="sort-button" type="button">p95 ms<span aria-hidden="true"></span></button></th><th scope="col"><button class="sort-button" type="button">p99 ms<span aria-hidden="true"></span></button></th><th scope="col"><button class="sort-button" type="button">Peak MiB<span aria-hidden="true"></span></button></th><th scope="col"><button class="sort-button" type="button">HTTP errors<span aria-hidden="true"></span></button></th><th scope="col"><button class="sort-button" type="button">Check errors<span aria-hidden="true"></span></button></th><th scope="col"><button class="sort-button" type="button">Drops<span aria-hidden="true"></span></button></th></tr></thead>
+                <tbody><tr><th scope="row" data-value="cakephp-frankenphp"><i class="swatch tone-frankenphp" aria-hidden="true"></i>cakephp-frankenphp</th><td data-value="1">1</td><td data-value="99.9">99.9</td><td data-value="2.516">2.52</td><td data-value="3.619">3.62</td><td data-value="4.377">4.38</td><td data-value="139.9">139.9</td><td data-value="0">0</td><td data-value="0">0</td><td data-value="0">0</td></tr><tr><th scope="row" data-value="cakephp-swoole"><i class="swatch tone-swoole" aria-hidden="true"></i>cakephp-swoole</th><td data-value="1">1</td><td data-value="99.933">99.9</td><td data-value="2.738">2.74</td><td data-value="4.329">4.33</td><td data-value="5.469">5.47</td><td data-value="82.35">82.3</td><td data-value="0">0</td><td data-value="0">0</td><td data-value="0">0</td></tr><tr><th scope="row" data-value="cakephp-fpm"><i class="swatch tone-fpm" aria-hidden="true"></i>cakephp-fpm</th><td data-value="1">1</td><td data-value="99.967">100.0</td><td data-value="4.922">4.92</td><td data-value="6.785">6.79</td><td data-value="7.668">7.67</td><td data-value="116.3">116.3</td><td data-value="0">0</td><td data-value="0">0</td><td data-value="0">0</td></tr><tr><th scope="row" data-value="laravel-frankenphp"><i class="swatch tone-frankenphp" aria-hidden="true"></i>laravel-frankenphp</th><td data-value="1">1</td><td data-value="99.867">99.9</td><td data-value="5.894">5.89</td><td data-value="8.198">8.20</td><td data-value="8.774">8.77</td><td data-value="168.1">168.1</td><td data-value="0">0</td><td data-value="0">0</td><td data-value="0">0</td></tr><tr><th scope="row" data-value="laravel-swoole"><i class="swatch tone-swoole" aria-hidden="true"></i>laravel-swoole</th><td data-value="1">1</td><td data-value="99.933">99.9</td><td data-value="4.51">4.51</td><td data-value="8.623">8.62</td><td data-value="139.152">139.15</td><td data-value="171.2">171.2</td><td data-value="0">0</td><td data-value="0">0</td><td data-value="0">0</td></tr><tr><th scope="row" data-value="laravel-fpm"><i class="swatch tone-fpm" aria-hidden="true"></i>laravel-fpm</th><td data-value="1">1</td><td data-value="99.933">99.9</td><td data-value="8.147">8.15</td><td data-value="11.729">11.73</td><td data-value="31.705">31.70</td><td data-value="83.85">83.8</td><td data-value="0">0</td><td data-value="0">0</td><td data-value="0">0</td></tr><tr><th scope="row" data-value="symfony-frankenphp"><i class="swatch tone-frankenphp" aria-hidden="true"></i>symfony-frankenphp</th><td data-value="1">1</td><td data-value="99.933">99.9</td><td data-value="2.39">2.39</td><td data-value="4.232">4.23</td><td data-value="4.67">4.67</td><td data-value="86.63">86.6</td><td data-value="0">0</td><td data-value="0">0</td><td data-value="0">0</td></tr><tr><th scope="row" data-value="symfony-swoole"><i class="swatch tone-swoole" aria-hidden="true"></i>symfony-swoole</th><td data-value="1">1</td><td data-value="99.933">99.9</td><td data-value="1.995">2.00</td><td data-value="3.56">3.56</td><td data-value="3.953">3.95</td><td data-value="53.07">53.1</td><td data-value="0">0</td><td data-value="0">0</td><td data-value="0">0</td></tr><tr><th scope="row" data-value="symfony-fpm"><i class="swatch tone-fpm" aria-hidden="true"></i>symfony-fpm</th><td data-value="1">1</td><td data-value="99.867">99.9</td><td data-value="3.879">3.88</td><td data-value="5.988">5.99</td><td data-value="6.62">6.62</td><td data-value="122.9">122.9</td><td data-value="0">0</td><td data-value="0">0</td><td data-value="0">0</td></tr><tr><th scope="row" data-value="laravel-rust"><i class="swatch tone-rust" aria-hidden="true"></i>laravel-rust</th><td data-value="1">1</td><td data-value="99.967">100.0</td><td data-value="2.375">2.38</td><td data-value="3.228">3.23</td><td data-value="3.664">3.66</td><td data-value="90.38">90.4</td><td data-value="0">0</td><td data-value="0">0</td><td data-value="0">0</td></tr></tbody>
+            </table>
+        </div>
+    </details>
+    </section>
+        </section>
+
+        <section id="methodology" class="page-section" aria-labelledby="methodology-heading">
+            <div class="section-title">
+                <h2 id="methodology-heading">Benchmark methodology</h2>
+                <p>Each configuration runs independently against a private MariaDB instance seeded from the same SQL fixture.</p>
+            </div>
+            <div class="method-grid">
+                <article class="surface method">
+                    <h3>Chirper API workload</h3>
+                    <p>The fixture has 200 chirps and 10 authors. Feed pages return 50 chirps ordered newest first. Each app uses its native ORM to hydrate chirps and eagerly load their authors.</p>
+                    <div class="traffic-bar" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                    <dl class="traffic-mix">
+                        <div><dt><i class="swatch mix-first" aria-hidden="true"></i>First feed page</dt><dd>50%</dd></div>
+                        <div><dt><i class="swatch mix-next" aria-hidden="true"></i>Next page</dt><dd>20%</dd></div>
+                        <div><dt><i class="swatch mix-prev" aria-hidden="true"></i>Previous page</dt><dd>10%</dd></div>
+                        <div><dt><i class="swatch mix-detail" aria-hidden="true"></i>Chirp detail</dt><dd>20%</dd></div>
+                    </dl>
+                </article>
+                <article class="surface method">
+                    <h3>Runtime settings</h3>
+                    <p>FrankenPHP and Swoole reuse a booted PHP application across requests. PHP-FPM serves Caddy over a Unix socket and boots the app per request. All PHP variants use four workers with a 500-request recycle setting. Swoole uses one reactor with coroutines and task workers disabled.</p>
+                    <p>PHP-FPM uses the official non-thread-safe PHP build. FrankenPHP and Swoole use the thread-safe build. Laravel uses Octane for its long-lived PHP variants. Laravel Rust runs a release build behind Caddy with a 20-connection pool.</p>
+                    <p>PHP uses OPcache with timestamp validation off and optimized Composer autoloading. Framework caches warm at startup. MariaDB’s SQL query cache is off, and each variant serves gzip responses.</p>
+                </article>
+                <article class="surface method">
+                    <h3>Load protocol</h3>
+                    <p>Preview and full runs warm the app for 30 seconds at 50 req/s before each measurement. The preview holds 100 req/s for 30 seconds. The full suite uses the reference’s five-minute steady run at 50 req/s and 20-minute ramp from 1 to 2,000 req/s across three repetitions, rotating the order.</p>
+                    <p>k6 writes raw metric samples to <code>samples.json.gz</code>. Latency percentiles use requests that pass the HTTP status, gzip, and JSON checks. CPU and memory come from Docker samples. A ramp score reports the highest-throughput complete 10-second window without HTTP failures, response failures, or drops.</p>
+                </article>
+                <article class="surface method">
+                    <h3>Reproduce the comparison</h3>
+                    <p>Run this command on a Linux host with Docker Compose to benchmark all ten configurations and write this report.</p>
+                    <pre><code>bin/bench</code></pre>
+                </article>
+            </div>
+        </section>
+
+        <section id="hardware" class="page-section" aria-labelledby="hardware-heading">
+            <div class="section-title">
+                <h2 id="hardware-heading">Hardware and runtime</h2>
+                <p>Docker runs the app, its database, and the k6 load generator on the same host.</p>
+            </div>
+            <div class="hardware-grid">
+                <article class="surface method">
+                    <h3>AMD Ryzen AI 9 465 w/ Radeon 880M</h3>
+                    <dl class="facts"><div><dt>Architecture</dt><dd>x86_64</dd></div><div><dt>CPU topology</dt><dd>10 cores · 20 threads</dd></div><div><dt>OS-visible RAM</dt><dd>30.5 GiB</dd></div><div><dt>Host OS</dt><dd>CachyOS</dd></div><div><dt>Linux kernel</dt><dd>Linux 7.2.10-1-cachyos</dd></div><div><dt>Docker Engine</dt><dd>29.10.1</dd></div><div><dt>Docker Compose</dt><dd>5.8.1</dd></div><div><dt>PHP build</dt><dd>8.5.13 NTS, 8.5.13 ZTS</dd></div><div><dt>PHP JIT</dt><dd>disable</dd></div><div><dt>PHP APCu</dt><dd>Disabled</dd></div><div><dt>CakePHP schema cache</dt><dd>Files</dd></div></dl>
+                </article>
+                <article class="surface method">
+                    <h3>Framework and server versions</h3><dl class="facts version-facts"><div><dt>CakePHP</dt><dd>6.x-dev · c53802114e</dd></div><div><dt>Laravel</dt><dd>13.45.0</dd></div><div><dt>Symfony</dt><dd>8.2.0</dd></div><div><dt>Laravel Rust</dt><dd>0.1.0</dd></div><div><dt>FrankenPHP</dt><dd>1.14.0</dd></div><div><dt>Swoole</dt><dd>6.3.0</dd></div></dl>
+                    <h3>Container limits</h3>
+                    <dl class="facts">
+                        <div><dt>Application</dt><dd>1 vCPU · 4 GiB</dd></div>
+                        <div><dt>MariaDB</dt><dd>1 vCPU · 4 GiB</dd></div>
+                        <div><dt>k6</dt><dd>2 vCPUs · 8 GiB</dd></div>
+                    </dl>
+                    <p>For PHP-FPM and Laravel Rust, Caddy shares the application’s resource budget.</p>
+                </article>
+            </div>
+        </section>
+    </main>
+    <footer class="frame footer">
+        <span>Chirper Runtime Benchmark</span>
+        <a href="https://github.com/ihxnnxs/laravel-symfony-benchmarking">Upstream workload</a>
+    </footer>
+    <script>for (const table of document.querySelectorAll('[data-sort-table]')) {
+    const headings = [...table.tHead.rows[0].cells];
+    const body = table.tBodies[0];
+
+    headings.forEach((heading, column) => {
+        heading.querySelector('button').addEventListener('click', () => {
+            const ascending = heading.getAttribute('aria-sort') !== 'ascending';
+            const rows = [...body.rows].sort((first, second) => {
+                const left = first.cells[column].dataset.value;
+                const right = second.cells[column].dataset.value;
+                if (left === '' || right === '') {
+                    return Number(left === '') - Number(right === '');
+                }
+                const comparison = column === 0 ? left.localeCompare(right) : Number(left) - Number(right);
+
+                return ascending ? comparison : -comparison;
+            });
+
+            body.append(...rows);
+            for (const header of headings) {
+                header.removeAttribute('aria-sort');
+            }
+            heading.setAttribute('aria-sort', ascending ? 'ascending' : 'descending');
+        });
+    });
+}
+</script>
+</body>
+</html>

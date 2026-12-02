@@ -1,0 +1,16 @@
+{
+    "name": "benchmark/laravel-chirper",
+    "require": {
+        "php": "~8.5.0",
+        "laravel/framework": "^13.44.1",
+        "laravel/octane": "^2.24"
+    },
+    "autoload": {
+        "psr-4": {"App\\": "app/", "Benchmark\\": "../shared/"}
+    },
+    "config": {
+        "platform": {"php": "8.5.0"},
+        "platform-check": true,
+        "sort-packages": true
+    }
+}

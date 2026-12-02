@@ -1,0 +1,256 @@
+name: laravel-cakephp-benchmark
+
+x-database: &database
+  image: mariadb:11.8@sha256:73c35e8483b56390cc98f8d6d9840244bd03c929aea7109490641b9389a18088
+  command: [--query-cache-type=0, --query-cache-size=0]
+  cpus: 1
+  mem_limit: 4g
+  environment:
+    MARIADB_ROOT_PASSWORD: benchmark-root
+    MARIADB_DATABASE: benchmark
+    MARIADB_USER: benchmark
+    MARIADB_PASSWORD: benchmark
+  healthcheck:
+    test: [CMD-SHELL, 'MYSQL_PWD=$$MARIADB_PASSWORD mariadb -h127.0.0.1 -u$$MARIADB_USER $$MARIADB_DATABASE -e "SELECT id FROM chirps WHERE id = 200"']
+    interval: 1m
+    start_period: 45s
+    start_interval: 2s
+    timeout: 5s
+    retries: 45
+
+x-application: &application
+  cpus: 1
+  mem_limit: 4g
+
+x-php-build: &php-build
+  context: .
+  args:
+    BENCH_APCU: '${BENCH_APCU:-0}'
+
+x-cakephp-build: &cakephp-build
+  <<: *php-build
+  additional_contexts:
+    cakephp_source: '${BENCH_CAKEPHP_SOURCE:-./docker}'
+
+x-environment: &environment
+  DB_DATABASE: benchmark
+  DB_USERNAME: benchmark
+  DB_PASSWORD: benchmark
+  BENCH_PHP_JIT: '${BENCH_PHP_JIT:-disable}'
+  BENCH_PHP_JIT_BUFFER_SIZE: '${BENCH_PHP_JIT_BUFFER_SIZE:-0}'
+  BENCH_APCU: '${BENCH_APCU:-0}'
+  MAX_REQUESTS: '500'
+
+x-cakephp-environment: &cakephp-environment
+  <<: *environment
+  BENCH_CAKEPHP_SCHEMA_CACHE: '${BENCH_CAKEPHP_SCHEMA_CACHE:-}'
+
+x-laravel-environment: &laravel-environment
+  <<: *environment
+  DB_CONNECTION: mariadb
+  APP_ENV: production
+  APP_DEBUG: 'false'
+  APP_KEY: 'base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
+  LOG_CHANNEL: stderr
+  LOG_LEVEL: warning
+  CACHE_STORE: file
+
+x-symfony-environment: &symfony-environment
+  <<: *environment
+  APP_ENV: prod
+  APP_DEBUG: '0'
+
+services:
+  cakephp-db:
+    <<: *database
+    volumes:
+      - cakephp-mariadb:/var/lib/mysql
+      - ./database/fixture.sql:/docker-entrypoint-initdb.d/10-fixture.sql:ro
+  laravel-db:
+    <<: *database
+    volumes:
+      - laravel-mariadb:/var/lib/mysql
+      - ./database/fixture.sql:/docker-entrypoint-initdb.d/10-fixture.sql:ro
+  symfony-db:
+    <<: *database
+    volumes:
+      - symfony-mariadb:/var/lib/mysql
+      - ./database/fixture.sql:/docker-entrypoint-initdb.d/10-fixture.sql:ro
+  cakephp-swoole-db:
+    <<: *database
+    volumes:
+      - cakephp-swoole-mariadb:/var/lib/mysql
+      - ./database/fixture.sql:/docker-entrypoint-initdb.d/10-fixture.sql:ro
+  laravel-swoole-db:
+    <<: *database
+    volumes:
+      - laravel-swoole-mariadb:/var/lib/mysql
+      - ./database/fixture.sql:/docker-entrypoint-initdb.d/10-fixture.sql:ro
+  symfony-swoole-db:
+    <<: *database
+    volumes:
+      - symfony-swoole-mariadb:/var/lib/mysql
+      - ./database/fixture.sql:/docker-entrypoint-initdb.d/10-fixture.sql:ro
+  cakephp-fpm-db:
+    <<: *database
+    volumes:
+      - cakephp-fpm-mariadb:/var/lib/mysql
+      - ./database/fixture.sql:/docker-entrypoint-initdb.d/10-fixture.sql:ro
+  laravel-fpm-db:
+    <<: *database
+    volumes:
+      - laravel-fpm-mariadb:/var/lib/mysql
+      - ./database/fixture.sql:/docker-entrypoint-initdb.d/10-fixture.sql:ro
+  symfony-fpm-db:
+    <<: *database
+    volumes:
+      - symfony-fpm-mariadb:/var/lib/mysql
+      - ./database/fixture.sql:/docker-entrypoint-initdb.d/10-fixture.sql:ro
+  rust-db:
+    <<: *database
+    volumes:
+      - rust-mariadb:/var/lib/mysql
+      - ./database/fixture.sql:/docker-entrypoint-initdb.d/10-fixture.sql:ro
+  cakephp:
+    <<: *application
+    build:
+      <<: *cakephp-build
+      target: cakephp
+    environment:
+      <<: *cakephp-environment
+      DB_HOST: cakephp-db
+    depends_on:
+      cakephp-db: {condition: service_healthy}
+    ports: ['127.0.0.1:${CAKEPHP_PORT:-28381}:8080']
+  laravel:
+    <<: *application
+    build:
+      <<: *php-build
+      target: laravel
+    environment:
+      <<: *laravel-environment
+      DB_HOST: laravel-db
+      APP_URL: http://laravel:8080
+      OCTANE_SERVER: frankenphp
+    depends_on:
+      laravel-db: {condition: service_healthy}
+    ports: ['127.0.0.1:${LARAVEL_PORT:-28382}:8080']
+  symfony:
+    <<: *application
+    build:
+      <<: *php-build
+      target: symfony
+    environment:
+      <<: *symfony-environment
+      DATABASE_URL: mysql://benchmark:benchmark@symfony-db:3306/benchmark
+      FRANKENPHP_LOOP_MAX: '500'
+    depends_on:
+      symfony-db: {condition: service_healthy}
+    ports: ['127.0.0.1:${SYMFONY_PORT:-28385}:8080']
+  cakephp-swoole:
+    <<: *application
+    build:
+      <<: *cakephp-build
+      target: cakephp-swoole
+    environment:
+      <<: *cakephp-environment
+      DB_HOST: cakephp-swoole-db
+    depends_on:
+      cakephp-swoole-db: {condition: service_healthy}
+    ports: ['127.0.0.1:${CAKEPHP_SWOOLE_PORT:-28386}:8080']
+  laravel-swoole:
+    <<: *application
+    build:
+      <<: *php-build
+      target: laravel-swoole
+    environment:
+      <<: *laravel-environment
+      DB_HOST: laravel-swoole-db
+      APP_URL: http://laravel-swoole:8080
+      OCTANE_SERVER: swoole
+    depends_on:
+      laravel-swoole-db: {condition: service_healthy}
+    ports: ['127.0.0.1:${LARAVEL_SWOOLE_PORT:-28387}:8080']
+  symfony-swoole:
+    <<: *application
+    build:
+      <<: *php-build
+      target: symfony-swoole
+    environment:
+      <<: *symfony-environment
+      DATABASE_URL: mysql://benchmark:benchmark@symfony-swoole-db:3306/benchmark
+    depends_on:
+      symfony-swoole-db: {condition: service_healthy}
+    ports: ['127.0.0.1:${SYMFONY_SWOOLE_PORT:-28388}:8080']
+  rust:
+    <<: *application
+    build:
+      context: .
+      dockerfile: docker/rust.Dockerfile
+    environment:
+      APP_ENV: production
+      APP_DEBUG: 'false'
+      APP_KEY: 'base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
+      APP_URL: http://rust:8080
+      DB_CONNECTION: mariadb
+      DATABASE_URL: mariadb://benchmark:benchmark@rust-db:3306/benchmark
+      DB_MAX_CONNECTIONS: '20'
+      LOG_LEVEL: warning
+    depends_on:
+      rust-db: {condition: service_healthy}
+    ports: ['127.0.0.1:${RUST_PORT:-28383}:8080']
+  cakephp-fpm:
+    <<: *application
+    build:
+      <<: *cakephp-build
+      target: cakephp-fpm
+    environment:
+      <<: *cakephp-environment
+      DB_HOST: cakephp-fpm-db
+    depends_on:
+      cakephp-fpm-db: {condition: service_healthy}
+    ports: ['127.0.0.1:${CAKEPHP_FPM_PORT:-28389}:8080']
+  laravel-fpm:
+    <<: *application
+    build:
+      <<: *php-build
+      target: laravel-fpm
+    environment:
+      <<: *laravel-environment
+      DB_HOST: laravel-fpm-db
+      APP_URL: http://laravel-fpm:8080
+    depends_on:
+      laravel-fpm-db: {condition: service_healthy}
+    ports: ['127.0.0.1:${LARAVEL_FPM_PORT:-28390}:8080']
+  symfony-fpm:
+    <<: *application
+    build:
+      <<: *php-build
+      target: symfony-fpm
+    environment:
+      <<: *symfony-environment
+      DATABASE_URL: mysql://benchmark:benchmark@symfony-fpm-db:3306/benchmark
+    depends_on:
+      symfony-fpm-db: {condition: service_healthy}
+    ports: ['127.0.0.1:${SYMFONY_FPM_PORT:-28391}:8080']
+  k6:
+    image: grafana/k6:2.3.0@sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8
+    profiles: [tools]
+    cpus: 2
+    mem_limit: 8g
+    user: '${BENCH_UID:-1000}:${BENCH_GID:-1000}'
+    volumes:
+      - ./k6:/benchmark:ro
+      - ./results:/results
+
+volumes:
+  cakephp-mariadb:
+  laravel-mariadb:
+  symfony-mariadb:
+  cakephp-swoole-mariadb:
+  laravel-swoole-mariadb:
+  symfony-swoole-mariadb:
+  cakephp-fpm-mariadb:
+  laravel-fpm-mariadb:
+  symfony-fpm-mariadb:
+  rust-mariadb:

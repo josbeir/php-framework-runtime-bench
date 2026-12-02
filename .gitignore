@@ -1,0 +1,13 @@
+/results/
+/.tools/
+**/vendor/
+**/__pycache__/
+.env
+.env.*
+!.env.example
+/cakephp/tmp/
+/laravel/bootstrap/cache/
+/laravel/storage/framework/
+/laravel/storage/logs/
+/laravel-rust/target/
+/symfony/var/

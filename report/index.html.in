@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="CakePHP, Laravel, and Symfony HTTP performance on FrankenPHP, Swoole, and PHP-FPM, with Laravel Rust as a native reference.">
+    <title>CakePHP, Laravel, and Symfony Benchmark · FrankenPHP, Swoole, and PHP-FPM</title>
+    <style>$styles</style>
+</head>
+<body>
+    <a class="skip" href="#results">Skip to results</a>
+    <header class="masthead">
+        <nav class="frame navigation" aria-label="Page">
+            <a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Chirper Benchmark</a>
+            <div class="nav-links">
+                <a href="#results">Results</a>
+                <a href="#methodology">Methodology</a>
+                <a href="#hardware">Hardware</a>
+            </div>
+        </nav>
+        <div class="frame hero" id="top">
+            <div class="hero-copy">
+                <p class="run-label"><span>$run_label</span>$date</p>
+                <h1>CakePHP, Laravel, and Symfony Benchmark</h1>
+                <p class="hero-description">The same Chirper API on FrankenPHP, Swoole, and PHP-FPM, with Laravel Rust as a native reference.</p>
+            </div>
+            <dl class="hero-stats">$hero_stats</dl>
+        </div>
+    </header>
+
+    <main class="frame">
+        <section id="results" class="page-section" aria-labelledby="results-heading">
+            <div class="section-title">
+                <h2 id="results-heading">Measured results</h2>
+                <p>Latency percentiles use successful responses. Memory is the highest sampled app-container usage, including its web server.</p>
+            </div>
+            $results
+        </section>
+
+        <section id="methodology" class="page-section" aria-labelledby="methodology-heading">
+            <div class="section-title">
+                <h2 id="methodology-heading">Benchmark methodology</h2>
+                <p>Each configuration runs independently against a private MariaDB instance seeded from the same SQL fixture.</p>
+            </div>
+            <div class="method-grid">
+                <article class="surface method">
+                    <h3>Chirper API workload</h3>
+                    <p>The fixture has 200 chirps and 10 authors. Feed pages return 50 chirps ordered newest first. Each app uses its native ORM to hydrate chirps and eagerly load their authors.</p>
+                    <div class="traffic-bar" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                    <dl class="traffic-mix">
+                        <div><dt><i class="swatch mix-first" aria-hidden="true"></i>First feed page</dt><dd>50%</dd></div>
+                        <div><dt><i class="swatch mix-next" aria-hidden="true"></i>Next page</dt><dd>20%</dd></div>
+                        <div><dt><i class="swatch mix-prev" aria-hidden="true"></i>Previous page</dt><dd>10%</dd></div>
+                        <div><dt><i class="swatch mix-detail" aria-hidden="true"></i>Chirp detail</dt><dd>20%</dd></div>
+                    </dl>
+                </article>
+                <article class="surface method">
+                    <h3>Runtime settings</h3>
+                    <p>FrankenPHP and Swoole reuse a booted PHP application across requests. PHP-FPM serves Caddy over a Unix socket and boots the app per request. All PHP variants use four workers with a 500-request recycle setting. Swoole uses one reactor with coroutines and task workers disabled.</p>
+                    <p>PHP-FPM uses the official non-thread-safe PHP build. FrankenPHP and Swoole use the thread-safe build. Laravel uses Octane for its long-lived PHP variants. Laravel Rust runs a release build behind Caddy with a 20-connection pool.</p>
+                    <p>PHP uses OPcache with timestamp validation off and optimized Composer autoloading. Framework caches warm at startup. MariaDB’s SQL query cache is off, and each variant serves gzip responses.</p>
+                </article>
+                <article class="surface method">
+                    <h3>Load protocol</h3>
+                    <p>Preview and full runs warm the app for 30 seconds at 50 req/s before each measurement. The preview holds 100 req/s for 30 seconds. The full suite uses the reference’s five-minute steady run at 50 req/s and 20-minute ramp from 1 to 2,000 req/s across three repetitions, rotating the order.</p>
+                    <p>k6 writes raw metric samples to <code>samples.json.gz</code>. Latency percentiles use requests that pass the HTTP status, gzip, and JSON checks. CPU and memory come from Docker samples. A ramp score reports the highest-throughput complete 10-second window without HTTP failures, response failures, or drops.</p>
+                </article>
+                <article class="surface method">
+                    <h3>Reproduce the comparison</h3>
+                    <p>Run this command on a Linux host with Docker Compose to benchmark all ten configurations and write this report.</p>
+                    <pre><code>bin/bench</code></pre>
+                </article>
+            </div>
+        </section>
+
+        <section id="hardware" class="page-section" aria-labelledby="hardware-heading">
+            <div class="section-title">
+                <h2 id="hardware-heading">Hardware and runtime</h2>
+                <p>Docker runs the app, its database, and the k6 load generator on the same host.</p>
+            </div>
+            <div class="hardware-grid">
+                <article class="surface method">
+                    <h3>$cpu</h3>
+                    <dl class="facts">$hardware</dl>
+                </article>
+                <article class="surface method">
+                    $versions
+                    <h3>Container limits</h3>
+                    <dl class="facts">
+                        <div><dt>Application</dt><dd>1 vCPU · 4 GiB</dd></div>
+                        <div><dt>MariaDB</dt><dd>1 vCPU · 4 GiB</dd></div>
+                        <div><dt>k6</dt><dd>2 vCPUs · 8 GiB</dd></div>
+                    </dl>
+                    <p>For PHP-FPM and Laravel Rust, Caddy shares the application’s resource budget.</p>
+                </article>
+            </div>
+        </section>
+    </main>
+    <footer class="frame footer">
+        <span>Chirper Runtime Benchmark</span>
+        <a href="https://github.com/ihxnnxs/laravel-symfony-benchmarking">Upstream workload</a>
+    </footer>
+    <script>$sort_script</script>
+</body>
+</html>

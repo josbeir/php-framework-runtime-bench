@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+chirper-laravel-rust serve --host 127.0.0.1 --port 8081 &
+app=$!
+caddy run --config /etc/caddy/Caddyfile &
+proxy=$!
+
+stop() {
+    kill "$app" "$proxy" 2>/dev/null || true
+    wait "$app" "$proxy" 2>/dev/null || true
+}
+trap stop EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+wait -n "$app" "$proxy"

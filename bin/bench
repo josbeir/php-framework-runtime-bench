@@ -1,0 +1,287 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+
+mode=${1:-preview}
+if [[ $mode != smoke && $mode != preview && $mode != steady && $mode != run ]]; then
+    echo 'Usage: bin/bench [smoke|preview|steady|run] [services...] (default: preview all services)' >&2
+    exit 2
+fi
+if (($#)); then
+    shift
+fi
+steady_seconds=${BENCH_STEADY_SECONDS:-300}
+if [[ $mode == steady && ! $steady_seconds =~ ^[1-9][0-9]*$ ]]; then
+    echo 'BENCH_STEADY_SECONDS must be a positive number of seconds.' >&2
+    exit 2
+fi
+all_apps=(cakephp cakephp-swoole cakephp-fpm laravel laravel-swoole laravel-fpm symfony symfony-swoole symfony-fpm rust)
+if (($#)); then
+    apps=("$@")
+else
+    apps=("${all_apps[@]}")
+fi
+for app in "${apps[@]}"; do
+    if [[ $app == *' '* || " ${all_apps[*]} " != *" $app "* ]]; then
+        echo "Unknown service: $app" >&2
+        exit 2
+    fi
+done
+
+export BENCH_APCU=${BENCH_APCU:-0}
+if [[ $BENCH_APCU != 0 && $BENCH_APCU != 1 ]]; then
+    echo 'BENCH_APCU must be 0 or 1.' >&2
+    exit 2
+fi
+default_schema_cache=file
+if [[ $BENCH_APCU == 1 ]]; then
+    default_schema_cache=apcu
+fi
+export BENCH_CAKEPHP_SCHEMA_CACHE=${BENCH_CAKEPHP_SCHEMA_CACHE:-$default_schema_cache}
+case $BENCH_CAKEPHP_SCHEMA_CACHE in
+    file) ;;
+    apcu) export BENCH_APCU=1 ;;
+    *) echo 'BENCH_CAKEPHP_SCHEMA_CACHE must be file or apcu.' >&2; exit 2 ;;
+esac
+
+export BENCH_PHP_JIT=${BENCH_PHP_JIT:-disable}
+case $BENCH_PHP_JIT in
+    disable) export BENCH_PHP_JIT_BUFFER_SIZE=0; jit_suffix= ;;
+    tracing) export BENCH_PHP_JIT_BUFFER_SIZE=64M; jit_suffix=-trace ;;
+    *) echo 'BENCH_PHP_JIT must be disable or tracing.' >&2; exit 2 ;;
+esac
+
+project=${BENCH_PROJECT:-laravel-cakephp-benchmark}
+if [[ $mode != run ]]; then
+    project+=-"$mode"
+fi
+if [[ -n ${BENCH_COMPOSE:-} ]]; then
+    compose_command=("$BENCH_COMPOSE")
+elif docker compose version >/dev/null 2>&1; then
+    compose_command=(docker compose)
+elif command -v docker-compose >/dev/null 2>&1; then
+    compose_command=(docker-compose)
+elif [[ -x .tools/docker-compose ]]; then
+    compose_command=(.tools/docker-compose)
+else
+    echo 'Docker Compose is required. Install the plugin or set BENCH_COMPOSE to its executable.' >&2
+    exit 2
+fi
+compose() {
+    "${compose_command[@]}" --project-name "$project" "$@"
+}
+
+variant_name() {
+    case $1 in
+        cakephp|laravel|symfony) printf '%s-frankenphp%s\n' "$1" "$jit_suffix" ;;
+        *-swoole|*-fpm) printf '%s%s\n' "$1" "$jit_suffix" ;;
+        rust) printf 'laravel-rust\n' ;;
+    esac
+}
+
+export BENCH_UID=$(id -u) BENCH_GID=$(id -g)
+mkdir -p results
+exec {lock_fd}>results/.benchmark.lock
+if ! flock -n "$lock_fd"; then
+    echo 'A benchmark is already running in this checkout.' >&2
+    exit 1
+fi
+batch=$(mktemp -d "results/$mode-$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")
+active=
+monitor=
+changed_fixture=false
+cakephp_source=
+cakephp_revision=
+unset BENCH_CAKEPHP_SOURCE
+
+database() {
+    compose exec -T "$active-db" sh -ec 'MYSQL_PWD="$MARIADB_PASSWORD" mariadb -u "$MARIADB_USER" "$MARIADB_DATABASE"'
+}
+
+stop_monitor() {
+    if [[ -n $monitor ]]; then
+        kill "$monitor" 2>/dev/null || true
+        wait "$monitor" 2>/dev/null || true
+        monitor=
+    fi
+}
+
+restore_fixture() {
+    if [[ $changed_fixture == true ]]; then
+        database <<< "UPDATE chirps SET text='Chirp 1' WHERE id=1;"
+        changed_fixture=false
+    fi
+}
+
+stop_app() {
+    restore_fixture
+    compose stop "$active" "$active-db"
+    active=
+}
+
+cleanup() {
+    status=$?
+    stop_monitor
+    if [[ -n $active ]]; then
+        if ((status != 0)); then
+            compose logs --tail 30 "$active" "$active-db" >&2 || true
+        fi
+        stop_app || true
+    fi
+    if [[ -n $cakephp_source ]]; then
+        rm -rf -- "$cakephp_source"
+    fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if [[ -n ${BENCH_CAKEPHP_REF:-} ]]; then
+    cakephp_repo=${BENCH_CAKEPHP_REPO:-../cakephp}
+    cakephp_revision=$(git -C "$cakephp_repo" rev-parse --verify --end-of-options "$BENCH_CAKEPHP_REF^{commit}")
+    cakephp_source=$(mktemp -d)
+    git -C "$cakephp_repo" archive "$cakephp_revision" src | tar -xf - -C "$cakephp_source"
+    printf '%s\n' "$cakephp_revision" > "$cakephp_source/REVISION"
+    export BENCH_CAKEPHP_SOURCE=$cakephp_source
+fi
+
+start_app() {
+    active=$1
+    compose up -d --wait --wait-timeout 90 "$active"
+    origin="http://$(compose port "$active" 8080)"
+    python3 bin/smoke.py wait "$origin"
+    docker inspect --format '{{.Name}} {{.Image}} {{.HostConfig.NanoCpus}} nanoCPUs {{.HostConfig.Memory}} bytes' \
+        "$(compose ps -q "$active")" "$(compose ps -q "$active-db")" >> "$batch/environment.txt"
+    if [[ $active == cakephp* && -n $cakephp_revision ]]; then
+        local actual_revision
+        actual_revision=$(compose exec -T "$active" cat /app/vendor/cakephp/cakephp/.benchmark-revision)
+        if [[ $actual_revision != "$cakephp_revision" ]]; then
+            echo "CakePHP image contains $actual_revision, expected $cakephp_revision." >&2
+            return 1
+        fi
+    fi
+    local name package version
+    name=$(variant_name "$active")
+    if [[ $active == rust ]]; then
+        version=$(compose exec -T "$active" cat /usr/local/share/chirper-framework-version)
+    else
+        case $active in
+            cakephp*) package=cakephp/cakephp ;;
+            laravel*) package=laravel/framework ;;
+            symfony*) package=symfony/framework-bundle ;;
+        esac
+        version=$(compose exec -T "$active" php -- "$package" < bin/framework-version.php)
+        if [[ $BENCH_APCU == 1 ]]; then
+            compose exec -T "$active" php -r 'exit(!(function_exists("apcu_enabled") && apcu_enabled()));'
+        fi
+        printf '%s ' "$name" >> "$batch/environment.txt"
+        compose exec -T "$active" php -r 'printf("PHP %s %s%s\n", PHP_VERSION, PHP_ZTS ? "ZTS" : "NTS", extension_loaded("swoole") ? " with Swoole " . phpversion("swoole") : "");' \
+            >> "$batch/environment.txt"
+    fi
+    printf '%s FRAMEWORK %s\n' "$name" "$version" >> "$batch/environment.txt"
+    case $active in
+        cakephp|laravel|symfony)
+            version=$(compose exec -T "$active" frankenphp version)
+            printf '%s %s\n' "$name" "$version" >> "$batch/environment.txt"
+            ;;
+    esac
+}
+
+k6() {
+    compose run --rm --no-deps k6 run -e "BASE_URL=http://$active:8080" -e "PROFILE=$1" "${@:2}" /benchmark/benchmark.js
+}
+
+measure() {
+    local profile=$1 name=$2 repeat=${3:-}
+    local directory="$batch/$name/$profile"
+    local score_options=(--name "$name")
+    local k6_options=()
+    if [[ $mode == steady ]]; then
+        score_options+=(--duration-seconds "$steady_seconds")
+        k6_options+=(-e "STEADY_SECONDS=$steady_seconds")
+    fi
+    if [[ -n $repeat ]]; then
+        directory+="/$repeat"
+        score_options+=(--repeat "$repeat")
+    fi
+    mkdir -p "$directory"
+    if [[ -n $repeat ]]; then
+        k6 warm > "$directory/warm.txt" 2>&1
+    fi
+    echo "Measuring $name ($profile${repeat:+, run $repeat})"
+    docker stats --format '{{json .}}' "$(compose ps -q "$active")" "$(compose ps -q "$active-db")" > "$directory/resources.raw" &
+    monitor=$!
+    k6 "$profile" "${k6_options[@]}" --out "json=/$directory/samples.json.gz" > "$directory/k6.txt" 2>&1 || {
+        cat "$directory/k6.txt" >&2
+        return 1
+    }
+    stop_monitor
+    sed -E 's/\x1B\[[0-9;]*[[:alpha:]]//g; /^$/d' "$directory/resources.raw" > "$directory/resources.jsonl"
+    rm "$directory/resources.raw"
+    python3 bin/report.py "$directory" "$profile" "${score_options[@]}" > "$directory/score.json"
+}
+
+compose build "${apps[@]}"
+{
+    printf 'BENCH_MODE=%s\nBENCH_DATE_UTC=%s\n' "$mode" "$(date -u +%FT%TZ)"
+    printf 'BENCH_OS=%s\n' "$(awk -F= '/^PRETTY_NAME=/ {sub(/^"/, "", $2); sub(/"$/, "", $2); print $2}' /etc/os-release)"
+    printf 'BENCH_KERNEL=%s\n' "$(uname -sr)"
+    LC_ALL=C lscpu
+    LC_ALL=C free -m
+    printf 'BENCH_DOCKER_VERSION=%s\n' "$(docker version --format '{{.Server.Version}}')"
+    printf 'BENCH_COMPOSE_VERSION=%s\n' "$(compose version --short)"
+    printf 'BENCH_PHP_JIT=%s\nBENCH_PHP_JIT_BUFFER_SIZE=%s\n' "$BENCH_PHP_JIT" "$BENCH_PHP_JIT_BUFFER_SIZE"
+    printf 'BENCH_CAKEPHP_SCHEMA_CACHE=%s\nBENCH_APCU=%s\n' "$BENCH_CAKEPHP_SCHEMA_CACHE" "$BENCH_APCU"
+    if [[ -n $cakephp_revision ]]; then
+        printf 'BENCH_CAKEPHP_COMMIT=%s\n' "$cakephp_revision"
+    fi
+    compose config --images
+} > "$batch/environment.txt"
+
+if [[ $mode == smoke ]]; then
+    for app in "${apps[@]}"; do
+        start_app "$app"
+        database <<< "UPDATE chirps SET text='Chirp 1' WHERE id=1;"
+        python3 bin/smoke.py verify "$origin"
+        changed_fixture=true
+        database <<< "UPDATE chirps SET text='Fresh from MariaDB' WHERE id=1;"
+        python3 bin/smoke.py freshness "$origin"
+        restore_fixture
+        name="$(variant_name "$app")"
+        measure smoke "$name"
+        python3 -c 'import json, sys; data = json.load(open(sys.argv[1])); sys.exit(not (data["successful_requests"] and not any(data[key] for key in ("http_failures", "response_check_failures", "dropped_iterations"))))' "$batch/$name/smoke/score.json"
+        stop_app
+    done
+else
+    rounds=(1 2 3)
+    profiles=(steady ramp)
+    if [[ $mode == preview || $mode == steady ]]; then
+        rounds=(1)
+        profiles=("$mode")
+    fi
+    for round in "${rounds[@]}"; do
+        # Rotate the starting stack each round to minimize order effects.
+        for offset in "${!apps[@]}"; do
+            app=${apps[(round - 1 + offset) % ${#apps[@]}]}
+            name="$(variant_name "$app")"
+            for profile in "${profiles[@]}"; do
+                start_app "$app"
+                measure "$profile" "$name" "$round"
+                stop_app
+            done
+        done
+    done
+fi
+
+python3 bin/report.py "$batch" | tee "$batch/summary.md"
+full_matrix=true
+for app in "${all_apps[@]}"; do
+    if [[ " ${apps[*]} " != *" $app "* ]]; then
+        full_matrix=false
+        break
+    fi
+done
+if [[ $mode != smoke && $full_matrix == true ]]; then
+    python3 bin/site.py "$batch"
+fi
+echo "Results in $batch"

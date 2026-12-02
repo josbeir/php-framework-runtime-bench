@@ -1,0 +1,6 @@
+.git
+results
+.tools
+**/vendor
+**/__pycache__
+laravel-rust/target
